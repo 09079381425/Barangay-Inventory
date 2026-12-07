@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and active Barangay workspace reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Google account email" },
+        "displayName": { "type": "string", "description": "Full display name" },
+        "activeBarangayId": { "type": "string", "description": "Active barangay workspace ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "email", "displayName", "activeBarangayId", "createdAt", "updatedAt"]
+    },
+    "BarangayWorkspace": {
+      "title": "BarangayWorkspace",
+      "description": "Barangay office workspace container holding shared inventory and settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "municipality": { "type": "string" },
+        "lowStockThresholdDefault": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "lowStockThresholdDefault", "memberUids", "createdAt", "updatedAt"]
+    },
+    "BarangayMember": {
+      "title": "BarangayMember",
+      "description": "Role-based access control member entry (ADMIN or STAFF).",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "memberUid", "ownerId", "memberUids", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryCategory": {
+      "title": "InventoryCategory",
+      "description": "Barangay inventory category.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "name", "createdAt", "updatedAt"]
+    },
+    "BarangayLocation": {
+      "title": "BarangayLocation",
+      "description": "Barangay storage room, hall, or office location.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "building": { "type": "string" },
+        "custodian": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "name", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Barangay property, equipment, or supply record with unique QR code.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemCode": { "type": "string" },
+        "qrCode": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "description": { "type": "string" },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "serialNumber": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "availableQuantity": { "type": "integer" },
+        "minStockLevel": { "type": "integer" },
+        "unit": { "type": "string" },
+        "acquisitionDate": { "type": "string" },
+        "dateRegistered": { "type": "string" },
+        "acquisitionCost": { "type": "number" },
+        "condition": { "type": "string", "enum": ["GOOD", "FAIR", "NEEDS_REPAIR", "DAMAGED", "MISSING"] },
+        "locationId": { "type": "string" },
+        "locationName": { "type": "string" },
+        "personInCharge": { "type": "string" },
+        "supplier": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "BORROWED", "PARTIALLY_BORROWED", "MAINTENANCE", "DAMAGED", "MISSING", "LOW_STOCK"] },
+        "lastScannedAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "itemCode", "qrCode", "name", "categoryId", "categoryName", "quantity", "availableQuantity", "minStockLevel", "unit", "acquisitionCost", "condition", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "StockTransaction": {
+      "title": "StockTransaction",
+      "description": "Immutable stock-in or stock-out record.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemId": { "type": "string" },
+        "itemCode": { "type": "string" },
+        "itemName": { "type": "string" },
+        "type": { "type": "string", "enum": ["STOCK_IN", "STOCK_OUT"] },
+        "quantityDelta": { "type": "integer" },
+        "previousQty": { "type": "integer" },
+        "newQty": { "type": "integer" },
+        "reason": { "type": "string" },
+        "performedByUid": { "type": "string" },
+        "performedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "itemId", "itemCode", "itemName", "type", "quantityDelta", "previousQty", "newQty", "performedByUid", "performedByName", "createdAt"]
+    },
+    "BorrowRecord": {
+      "title": "BorrowRecord",
+      "description": "Item borrowing and returning transaction.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemId": { "type": "string" },
+        "itemCode": { "type": "string" },
+        "itemName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "borrowerName": { "type": "string" },
+        "borrowerContact": { "type": "string" },
+        "borrowerDepartment": { "type": "string" },
+        "purpose": { "type": "string" },
+        "borrowDate": { "type": "string" },
+        "expectedReturnDate": { "type": "string" },
+        "actualReturnDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["BORROWED", "RETURNED"] },
+        "handledByUid": { "type": "string" },
+        "handledByName": { "type": "string" },
+        "returnedToName": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "itemId", "itemCode", "itemName", "quantity", "borrowerName", "borrowDate", "expectedReturnDate", "status", "handledByUid", "handledByName", "createdAt", "updatedAt"]
+    },
+    "ConditionLog": {
+      "title": "ConditionLog",
+      "description": "Immutable item condition change history.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemId": { "type": "string" },
+        "itemCode": { "type": "string" },
+        "itemName": { "type": "string" },
+        "previousCondition": { "type": "string" },
+        "newCondition": { "type": "string" },
+        "notes": { "type": "string" },
+        "changedByUid": { "type": "string" },
+        "changedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "itemId", "itemCode", "itemName", "previousCondition", "newCondition", "changedByUid", "changedByName", "createdAt"]
+    },
+    "TransferLog": {
+      "title": "TransferLog",
+      "description": "Immutable location transfer history.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemId": { "type": "string" },
+        "itemCode": { "type": "string" },
+        "itemName": { "type": "string" },
+        "fromLocationId": { "type": "string" },
+        "fromLocationName": { "type": "string" },
+        "toLocationId": { "type": "string" },
+        "toLocationName": { "type": "string" },
+        "notes": { "type": "string" },
+        "transferredByUid": { "type": "string" },
+        "transferredByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "itemId", "itemCode", "itemName", "toLocationId", "toLocationName", "transferredByUid", "transferredByName", "createdAt"]
+    },
+    "ScanLog": {
+      "title": "ScanLog",
+      "description": "QR code scan history entry.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "scannedCode": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "resultStatus": { "type": "string", "enum": ["FOUND", "INVALID_UNREGISTERED"] },
+        "scannedByUid": { "type": "string" },
+        "scannedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "scannedCode", "resultStatus", "scannedByUid", "scannedByName", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable system audit trail record.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "itemAffected": { "type": "string" },
+        "previousInfo": { "type": "string" },
+        "updatedInfo": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "actorUid", "actorName", "action", "entityType", "createdAt"]
+    },
+    "SystemNotification": {
+      "title": "SystemNotification",
+      "description": "Alert notification for low stock, overdue borrowings, damaged/missing items, or updates.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "type": { "type": "string", "enum": ["LOW_STOCK", "OVERDUE", "DAMAGED", "MISSING", "INVENTORY_UPDATE"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "itemId": { "type": "string" },
+        "readFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "type", "title", "message", "readFlag", "createdAt", "updatedAt"]
+    },
+    "InventoryCounter": {
+      "title": "InventoryCounter",
+      "description": "Monotonic atomic counter for database-controlled Item ID sequential numbering.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "nextNumber": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "nextNumber", "updatedAt"]
+    },
+    "ItemIdRegistry": {
+      "title": "ItemIdRegistry",
+      "description": "Immutable unique business key registry preventing duplicate or reused Item IDs.",
+      "type": "object",
+      "properties": {
+        "barangayId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemCode": { "type": "string" },
+        "qrCodeValue": { "type": "string" },
+        "itemDocId": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["barangayId", "ownerId", "memberUids", "itemCode", "qrCodeValue", "itemDocId", "createdByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and active barangay workspace pointer."
+    },
+    "/barangays/{barangayId}": {
+      "schema": { "$ref": "#/entities/BarangayWorkspace" },
+      "description": "Barangay workspace configuration."
+    },
+    "/barangays/{barangayId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/BarangayMember" },
+      "description": "Barangay staff and admin roster."
+    },
+    "/barangays/{barangayId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/InventoryCategory" },
+      "description": "Barangay inventory categories."
+    },
+    "/barangays/{barangayId}/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/BarangayLocation" },
+      "description": "Barangay storage rooms and offices."
+    },
+    "/barangays/{barangayId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Barangay inventory assets and supplies."
+    },
+    "/barangays/{barangayId}/stock_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/StockTransaction" },
+      "description": "Stock-in and stock-out log."
+    },
+    "/barangays/{barangayId}/borrow_records/{borrowId}": {
+      "schema": { "$ref": "#/entities/BorrowRecord" },
+      "description": "Borrowing and returning ledger."
+    },
+    "/barangays/{barangayId}/condition_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ConditionLog" },
+      "description": "Item condition history."
+    },
+    "/barangays/{barangayId}/transfer_logs/{transferId}": {
+      "schema": { "$ref": "#/entities/TransferLog" },
+      "description": "Location transfer history."
+    },
+    "/barangays/{barangayId}/scan_logs/{scanId}": {
+      "schema": { "$ref": "#/entities/ScanLog" },
+      "description": "QR code scan history."
+    },
+    "/barangays/{barangayId}/audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable system audit trail."
+    },
+    "/barangays/{barangayId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/SystemNotification" },
+      "description": "Inventory alerts and notifications."
+    },
+    "/barangays/{barangayId}/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/InventoryCounter" },
+      "description": "Atomic sequential number counters."
+    },
+    "/barangays/{barangayId}/item_id_registry/{itemCode}": {
+      "schema": { "$ref": "#/entities/ItemIdRegistry" },
+      "description": "Permanent unique Item ID reservations (never reused after deletion)."
+    }
+  }
+}

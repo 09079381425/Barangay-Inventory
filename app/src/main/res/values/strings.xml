@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">BarangayTrack</string>
+    <string name="tagline_civic">Centralized Barangay Inventory &amp; QR Asset System</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_inventory">Inventory</string>
+    <string name="nav_scanner">Scanner</string>
+    <string name="nav_operations">Operations</string>
+    <string name="nav_reports">Admin &amp; Reports</string>
+    <string name="camera_permission_rationale">Camera access is required to scan Barangay QR asset labels in real time.</string>
+    <string name="grant_camera_permission">Enable Camera Scanner</string>
+</resources>

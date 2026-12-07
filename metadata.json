@@ -1,0 +1,6 @@
+{
+  "name": "BarangayTrack",
+  "description": "Barangay inventory, asset tracking, borrowing, audit trail, and QR code scanner system connected to a centralized cloud database.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

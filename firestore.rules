@@ -1,0 +1,754 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMemberList(list) {
+      return list is list && list.size() >= 1 && list.size() <= 25 && list[0] is string;
+    }
+
+    function barangayExists(barangayId) {
+      return exists(/databases/$(database)/documents/barangays/$(barangayId));
+    }
+
+    function isBarangayOwner(barangayId) {
+      return isSignedIn() &&
+             barangayExists(barangayId) &&
+             get(/databases/$(database)/documents/barangays/$(barangayId)).data.ownerId == request.auth.uid;
+    }
+
+    function isBarangayAdmin(barangayId) {
+      return isSignedIn() && (
+        isBarangayOwner(barangayId) ||
+        (
+          exists(/databases/$(database)/documents/barangays/$(barangayId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/barangays/$(barangayId)/members/$(request.auth.uid)).data.role == 'ADMIN' &&
+          get(/databases/$(database)/documents/barangays/$(barangayId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+        )
+      );
+    }
+
+    function isBarangayStaffOrAdmin(barangayId) {
+      return isSignedIn() && (
+        isBarangayOwner(barangayId) ||
+        (
+          exists(/databases/$(database)/documents/barangays/$(barangayId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/barangays/$(barangayId)/members/$(request.auth.uid)).data.status == 'ACTIVE'
+        )
+      );
+    }
+
+    // --- ENTITY VALIDATORS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 160 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             isValidId(data.activeBarangayId) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBarangay(data) {
+      return data.ownerId is string && isValidId(data.ownerId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             (!('municipality' in data) || (data.municipality is string && data.municipality.size() <= 120)) &&
+             data.lowStockThresholdDefault is int && data.lowStockThresholdDefault >= 1 && data.lowStockThresholdDefault <= 1000 &&
+             isValidMemberList(data.memberUids) &&
+             data.ownerId in data.memberUids &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMember(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.memberUid) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.role in ['ADMIN', 'STAFF'] &&
+             data.status in ['ACTIVE', 'SUSPENDED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategory(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+             (!('iconKey' in data) || (data.iconKey is string && data.iconKey.size() <= 40)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLocation(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             (!('building' in data) || (data.building is string && data.building.size() <= 100)) &&
+             (!('custodian' in data) || (data.custodian is string && data.custodian.size() <= 100)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInventoryItem(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.itemCode is string && data.itemCode.size() >= 3 && data.itemCode.size() <= 64 &&
+             data.qrCode is string && data.qrCode.size() >= 3 && data.qrCode.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             isValidId(data.categoryId) &&
+             data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 80 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+             (!('brand' in data) || (data.brand is string && data.brand.size() <= 80)) &&
+             (!('model' in data) || (data.model is string && data.model.size() <= 80)) &&
+             (!('serialNumber' in data) || (data.serialNumber is string && data.serialNumber.size() <= 80)) &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 1000000 &&
+             data.availableQuantity is int && data.availableQuantity >= 0 && data.availableQuantity <= data.quantity &&
+             data.minStockLevel is int && data.minStockLevel >= 0 && data.minStockLevel <= 100000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+             (!('acquisitionDate' in data) || (data.acquisitionDate is string && data.acquisitionDate.size() <= 30)) &&
+             (!('dateRegistered' in data) || (data.dateRegistered is string && data.dateRegistered.size() <= 30)) &&
+             data.acquisitionCost is number && data.acquisitionCost >= 0 && data.acquisitionCost <= 100000000 &&
+             data.condition in ['GOOD', 'FAIR', 'NEEDS_REPAIR', 'DAMAGED', 'MISSING'] &&
+             (!('locationId' in data) || (data.locationId is string && data.locationId.size() <= 128)) &&
+             (!('locationName' in data) || (data.locationName is string && data.locationName.size() <= 100)) &&
+             (!('personInCharge' in data) || (data.personInCharge is string && data.personInCharge.size() <= 100)) &&
+             (!('supplier' in data) || (data.supplier is string && data.supplier.size() <= 120)) &&
+             (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 250000)) &&
+             data.status in ['AVAILABLE', 'BORROWED', 'PARTIALLY_BORROWED', 'MAINTENANCE', 'DAMAGED', 'MISSING', 'LOW_STOCK'] &&
+             (!('lastScannedAt' in data) || (data.lastScannedAt is timestamp && data.lastScannedAt <= request.time)) &&
+             isValidId(data.createdByUid) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStockTransaction(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             isValidId(data.itemId) &&
+             data.itemCode is string && data.itemCode.size() >= 3 && data.itemCode.size() <= 64 &&
+             data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+             data.type in ['STOCK_IN', 'STOCK_OUT'] &&
+             data.quantityDelta is int && data.quantityDelta >= 1 && data.quantityDelta <= 100000 &&
+             data.previousQty is int && data.previousQty >= 0 && data.previousQty <= 1000000 &&
+             data.newQty is int && data.newQty >= 0 && data.newQty <= 1000000 &&
+             (!('reason' in data) || (data.reason is string && data.reason.size() <= 300)) &&
+             isValidId(data.performedByUid) &&
+             data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidBorrowRecord(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             isValidId(data.itemId) &&
+             data.itemCode is string && data.itemCode.size() >= 3 && data.itemCode.size() <= 64 &&
+             data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 100000 &&
+             data.borrowerName is string && data.borrowerName.size() >= 1 && data.borrowerName.size() <= 100 &&
+             (!('borrowerContact' in data) || (data.borrowerContact is string && data.borrowerContact.size() <= 80)) &&
+             (!('borrowerDepartment' in data) || (data.borrowerDepartment is string && data.borrowerDepartment.size() <= 100)) &&
+             (!('purpose' in data) || (data.purpose is string && data.purpose.size() <= 300)) &&
+             data.borrowDate is string && data.borrowDate.size() >= 1 && data.borrowDate.size() <= 30 &&
+             data.expectedReturnDate is string && data.expectedReturnDate.size() >= 1 && data.expectedReturnDate.size() <= 30 &&
+             (!('actualReturnDate' in data) || (data.actualReturnDate is string && data.actualReturnDate.size() <= 30)) &&
+             data.status in ['BORROWED', 'RETURNED'] &&
+             isValidId(data.handledByUid) &&
+             data.handledByName is string && data.handledByName.size() >= 1 && data.handledByName.size() <= 100 &&
+             (!('returnedToName' in data) || (data.returnedToName is string && data.returnedToName.size() <= 100)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConditionLog(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             isValidId(data.itemId) &&
+             data.itemCode is string && data.itemCode.size() >= 3 && data.itemCode.size() <= 64 &&
+             data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+             data.previousCondition in ['GOOD', 'FAIR', 'NEEDS_REPAIR', 'DAMAGED', 'MISSING'] &&
+             data.newCondition in ['GOOD', 'FAIR', 'NEEDS_REPAIR', 'DAMAGED', 'MISSING'] &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidId(data.changedByUid) &&
+             data.changedByName is string && data.changedByName.size() >= 1 && data.changedByName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTransferLog(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             isValidId(data.itemId) &&
+             data.itemCode is string && data.itemCode.size() >= 3 && data.itemCode.size() <= 64 &&
+             data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+             (!('fromLocationId' in data) || (data.fromLocationId is string && data.fromLocationId.size() <= 128)) &&
+             (!('fromLocationName' in data) || (data.fromLocationName is string && data.fromLocationName.size() <= 100)) &&
+             isValidId(data.toLocationId) &&
+             data.toLocationName is string && data.toLocationName.size() >= 1 && data.toLocationName.size() <= 100 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidId(data.transferredByUid) &&
+             data.transferredByName is string && data.transferredByName.size() >= 1 && data.transferredByName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidScanLog(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.scannedCode is string && data.scannedCode.size() >= 1 && data.scannedCode.size() <= 128 &&
+             (!('itemId' in data) || (data.itemId is string && data.itemId.size() <= 128)) &&
+             (!('itemName' in data) || (data.itemName is string && data.itemName.size() <= 120)) &&
+             data.resultStatus in ['FOUND', 'INVALID_UNREGISTERED'] &&
+             isValidId(data.scannedByUid) &&
+             data.scannedByName is string && data.scannedByName.size() >= 1 && data.scannedByName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             isValidId(data.actorUid) &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+             (!('itemAffected' in data) || (data.itemAffected is string && data.itemAffected.size() <= 120)) &&
+             (!('previousInfo' in data) || (data.previousInfo is string && data.previousInfo.size() <= 500)) &&
+             (!('updatedInfo' in data) || (data.updatedInfo is string && data.updatedInfo.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.type in ['LOW_STOCK', 'OVERDUE', 'DAMAGED', 'MISSING', 'INVENTORY_UPDATE'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+             (!('itemId' in data) || (data.itemId is string && data.itemId.size() <= 128)) &&
+             data.readFlag is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCounter(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             data.nextNumber is int && data.nextNumber >= 1 && data.nextNumber <= 999999999 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidItemIdRegistry(data) {
+      return isValidId(data.barangayId) &&
+             isValidId(data.ownerId) &&
+             isValidMemberList(data.memberUids) &&
+             isValidId(data.itemCode) &&
+             data.qrCodeValue is string && data.qrCodeValue == data.itemCode &&
+             isValidId(data.itemDocId) &&
+             isValidId(data.createdByUid) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. User Profiles (Strict owner-only PII isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'activeBarangayId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'activeBarangayId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'activeBarangayId', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 2. Barangay Workspaces
+    match /barangays/{barangayId} {
+      allow get: if isSignedIn() && isValidId(barangayId) && (
+                    (resource == null && barangayId == 'brgy_' + request.auth.uid) ||
+                    (resource != null && (request.auth.uid in existing().memberUids || existing().ownerId == request.auth.uid))
+                  );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if isSignedIn() &&
+                       isValidId(barangayId) &&
+                       isValidBarangay(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'lowStockThresholdDefault', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'municipality', 'lowStockThresholdDefault', 'memberUids', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(barangayId) &&
+                       isValidBarangay(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'municipality', 'lowStockThresholdDefault', 'memberUids', 'updatedAt']) &&
+                       (existing().ownerId == request.auth.uid || isBarangayAdmin(barangayId));
+      allow delete: if isSignedIn() && isValidId(barangayId) && existing().ownerId == request.auth.uid;
+
+      // 3. Members (RBAC: ADMIN vs STAFF)
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(memberUid) && (
+                      request.auth.uid == memberUid ||
+                      (resource == null && (isBarangayAdmin(barangayId))) ||
+                      (resource != null && request.auth.uid in existing().memberUids)
+                    );
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(memberUid) &&
+                         isValidMember(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().memberUid == memberUid &&
+                         incoming().keys().hasAll(['barangayId', 'memberUid', 'ownerId', 'memberUids', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['barangayId', 'memberUid', 'ownerId', 'memberUids', 'displayName', 'email', 'role', 'status', 'createdAt', 'updatedAt']) &&
+                         barangayExists(barangayId) &&
+                         (
+                           (memberUid == request.auth.uid && isBarangayOwner(barangayId) && incoming().role == 'ADMIN') ||
+                           isBarangayAdmin(barangayId) ||
+                           isBootstrapAdmin()
+                         );
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(memberUid) &&
+                         isValidMember(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().memberUid == existing().memberUid &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'status', 'memberUids', 'updatedAt']) &&
+                         (isBarangayAdmin(barangayId));
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(memberUid) &&
+                         memberUid != existing().ownerId &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 4. Categories
+      match /categories/{categoryId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(categoryId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(categoryId) &&
+                         isValidCategory(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['barangayId', 'ownerId', 'memberUids', 'name', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['barangayId', 'ownerId', 'memberUids', 'name', 'description', 'iconKey', 'createdAt', 'updatedAt']) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(categoryId) &&
+                         isValidCategory(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'iconKey', 'memberUids', 'updatedAt']) &&
+                         (isBarangayAdmin(barangayId));
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(categoryId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 5. Locations
+      match /locations/{locationId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(locationId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(locationId) &&
+                         isValidLocation(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['barangayId', 'ownerId', 'memberUids', 'name', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['barangayId', 'ownerId', 'memberUids', 'name', 'building', 'custodian', 'notes', 'createdAt', 'updatedAt']) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(locationId) &&
+                         isValidLocation(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'building', 'custodian', 'notes', 'memberUids', 'updatedAt']) &&
+                         (isBarangayAdmin(barangayId));
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(locationId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 6. Inventory Items
+      match /items/{itemId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(itemId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(itemId) &&
+                         isValidInventoryItem(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().createdByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'itemCode', 'qrCode', 'name',
+                           'categoryId', 'categoryName', 'quantity', 'availableQuantity',
+                           'minStockLevel', 'unit', 'acquisitionCost', 'condition', 'status',
+                           'createdByUid', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'itemCode', 'qrCode', 'name',
+                           'categoryId', 'categoryName', 'description', 'brand', 'model',
+                           'serialNumber', 'quantity', 'availableQuantity', 'minStockLevel',
+                           'unit', 'acquisitionDate', 'dateRegistered', 'acquisitionCost', 'condition', 'locationId',
+                           'locationName', 'personInCharge', 'supplier', 'photoBase64', 'status',
+                           'lastScannedAt', 'createdByUid', 'createdAt', 'updatedAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(itemId) &&
+                         isValidInventoryItem(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().itemCode == existing().itemCode &&
+                         incoming().qrCode == existing().qrCode &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             (isBarangayAdmin(barangayId)) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'memberUids', 'name', 'categoryId', 'categoryName',
+                               'description', 'brand', 'model', 'serialNumber', 'quantity',
+                               'availableQuantity', 'minStockLevel', 'unit', 'acquisitionDate',
+                               'dateRegistered', 'acquisitionCost', 'condition', 'locationId', 'locationName',
+                               'personInCharge', 'supplier', 'photoBase64', 'status',
+                               'lastScannedAt', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             isBarangayStaffOrAdmin(barangayId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'quantity', 'availableQuantity', 'condition', 'locationId', 'locationName',
+                               'personInCharge', 'status', 'lastScannedAt', 'description',
+                               'photoBase64', 'updatedAt'
+                             ])
+                           )
+                         );
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(itemId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 7. Stock Transactions (Immutable log)
+      match /stock_transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(txId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(txId) &&
+                         isValidStockTransaction(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().performedByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'type', 'quantityDelta', 'previousQty', 'newQty', 'performedByUid',
+                           'performedByName', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'type', 'quantityDelta', 'previousQty', 'newQty', 'reason',
+                           'performedByUid', 'performedByName', 'createdAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(txId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 8. Borrow Records (Terminal state locked on RETURNED)
+      match /borrow_records/{borrowId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(borrowId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(borrowId) &&
+                         isValidBorrowRecord(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().handledByUid == request.auth.uid &&
+                         incoming().status == 'BORROWED' &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'quantity', 'borrowerName', 'borrowDate', 'expectedReturnDate',
+                           'status', 'handledByUid', 'handledByName', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'quantity', 'borrowerName', 'borrowerContact', 'borrowerDepartment',
+                           'purpose', 'borrowDate', 'expectedReturnDate', 'actualReturnDate',
+                           'status', 'handledByUid', 'handledByName', 'returnedToName', 'notes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(borrowId) &&
+                         isValidBorrowRecord(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().handledByUid == existing().handledByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (existing().status != 'RETURNED' || isBarangayAdmin(barangayId)) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'actualReturnDate', 'status', 'returnedToName', 'notes', 'memberUids', 'updatedAt'
+                         ]) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(borrowId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 9. Condition Logs (Immutable)
+      match /condition_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(logId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(logId) &&
+                         isValidConditionLog(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().changedByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'previousCondition', 'newCondition', 'changedByUid', 'changedByName', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'previousCondition', 'newCondition', 'notes', 'changedByUid', 'changedByName', 'createdAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(logId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 10. Transfer Logs (Immutable)
+      match /transfer_logs/{transferId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(transferId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(transferId) &&
+                         isValidTransferLog(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().transferredByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'toLocationId', 'toLocationName', 'transferredByUid', 'transferredByName', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'itemId', 'itemCode', 'itemName',
+                           'fromLocationId', 'fromLocationName', 'toLocationId', 'toLocationName',
+                           'notes', 'transferredByUid', 'transferredByName', 'createdAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(transferId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 11. QR Scan Logs (Immutable)
+      match /scan_logs/{scanId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(scanId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(scanId) &&
+                         isValidScanLog(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().scannedByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'scannedCode',
+                           'resultStatus', 'scannedByUid', 'scannedByName', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'scannedCode', 'itemId',
+                           'itemName', 'resultStatus', 'scannedByUid', 'scannedByName', 'createdAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(scanId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 12. Audit Trail (Strictly append-only & tamper-proof)
+      match /audit_logs/{auditId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(auditId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(auditId) &&
+                         isValidAuditLog(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().actorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'actorUid', 'actorName',
+                           'action', 'entityType', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'actorUid', 'actorName',
+                           'action', 'entityType', 'itemAffected', 'previousInfo', 'updatedInfo', 'createdAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 13. Notifications
+      match /notifications/{notifId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(notifId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(notifId) &&
+                         isValidNotification(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'barangayId', 'ownerId', 'memberUids', 'type', 'title',
+                           'message', 'readFlag', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'barangayId', 'ownerId', 'memberUids', 'type', 'title',
+                           'message', 'itemId', 'readFlag', 'createdAt', 'updatedAt'
+                         ]) &&
+                         barangayExists(barangayId) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(notifId) &&
+                         isValidNotification(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'memberUids', 'updatedAt']) &&
+                         (isBarangayStaffOrAdmin(barangayId));
+        allow delete: if isSignedIn() && isValidId(barangayId) && isValidId(notifId) &&
+                         (isBarangayAdmin(barangayId));
+      }
+
+      // 14. Sequential Numbering Counters (Monotonically increasing only)
+      match /counters/{counterId} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(counterId) && (
+                      (resource == null && isBarangayStaffOrAdmin(barangayId)) ||
+                      (resource != null && (request.auth.uid in existing().memberUids || isBarangayStaffOrAdmin(barangayId)))
+                    );
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(counterId) &&
+                         isValidCounter(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['barangayId', 'ownerId', 'memberUids', 'nextNumber', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['barangayId', 'ownerId', 'memberUids', 'nextNumber', 'updatedAt']) &&
+                         barangayExists(barangayId) &&
+                         isBarangayStaffOrAdmin(barangayId);
+        allow update: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(counterId) &&
+                         isValidCounter(incoming()) &&
+                         incoming().barangayId == existing().barangayId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().nextNumber > existing().nextNumber &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nextNumber', 'memberUids', 'updatedAt']) &&
+                         isBarangayStaffOrAdmin(barangayId);
+        allow delete: if false;
+      }
+
+      // 15. Unique Item ID Registry (Permanent, prevents reuse of deleted IDs)
+      match /item_id_registry/{itemCode} {
+        allow get: if isSignedIn() && isValidId(barangayId) && isValidId(itemCode) && (
+                      (resource == null && isBarangayStaffOrAdmin(barangayId)) ||
+                      (resource != null && (request.auth.uid in existing().memberUids || isBarangayStaffOrAdmin(barangayId)))
+                    );
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(barangayId) &&
+                         isValidId(itemCode) &&
+                         isValidItemIdRegistry(incoming()) &&
+                         incoming().barangayId == barangayId &&
+                         incoming().itemCode == itemCode &&
+                         incoming().createdByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['barangayId', 'ownerId', 'memberUids', 'itemCode', 'qrCodeValue', 'itemDocId', 'createdByUid', 'createdAt']) &&
+                         incoming().keys().hasOnly(['barangayId', 'ownerId', 'memberUids', 'itemCode', 'qrCodeValue', 'itemDocId', 'createdByUid', 'createdAt']) &&
+                         barangayExists(barangayId) &&
+                         isBarangayStaffOrAdmin(barangayId);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
